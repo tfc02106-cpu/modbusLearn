@@ -1,0 +1,469 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Modbus RTU 十台電池機台故障尋找遊戲</title>
+  <style>
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: "Microsoft JhengHei", Arial, sans-serif;
+      background: #0f172a;
+      color: #e5e7eb;
+    }
+    header {
+      padding: 22px;
+      text-align: center;
+      background: #111827;
+      border-bottom: 3px solid #38bdf8;
+    }
+    h1 { margin: 0; font-size: 28px; }
+    .sub { margin-top: 8px; color: #93c5fd; }
+    .container {
+      max-width: 1250px;
+      margin: 24px auto;
+      padding: 0 16px 40px;
+    }
+    .grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 20px;
+    }
+    .card {
+      background: #111827;
+      border: 1px solid #334155;
+      border-radius: 18px;
+      padding: 20px;
+      box-shadow: 0 12px 30px rgba(0,0,0,.3);
+    }
+    .card h2 { margin: 0 0 14px; color: #67e8f9; }
+    .machine h2 { color: #86efac; }
+    label { display: block; margin-top: 12px; color: #bfdbfe; }
+    input, select {
+      width: 100%;
+      margin-top: 6px;
+      padding: 10px 12px;
+      border-radius: 10px;
+      border: 1px solid #38bdf8;
+      background: #020617;
+      color: #e0f2fe;
+      font-size: 16px;
+    }
+    button {
+      width: 100%;
+      margin-top: 14px;
+      padding: 13px;
+      border: 0;
+      border-radius: 12px;
+      background: linear-gradient(135deg, #0284c7, #22c55e);
+      color: white;
+      font-size: 17px;
+      font-weight: bold;
+      cursor: pointer;
+    }
+    button:hover { filter: brightness(1.15); }
+    button.secondary { background: linear-gradient(135deg, #7c3aed, #0ea5e9); }
+    button.danger { background: linear-gradient(135deg, #dc2626, #f97316); }
+    .bus {
+      margin: 20px 0;
+      padding: 16px;
+      text-align: center;
+      border: 1px dashed #60a5fa;
+      border-radius: 14px;
+      background: #020617;
+      color: #facc15;
+      font-weight: bold;
+      letter-spacing: 1px;
+    }
+    .hex, .info {
+      margin-top: 12px;
+      padding: 12px;
+      border-radius: 10px;
+      background: #020617;
+      border: 1px solid #475569;
+      color: #22d3ee;
+      font-family: Consolas, monospace;
+      min-height: 42px;
+      word-break: break-all;
+    }
+    .info {
+      color: #bbf7d0;
+      font-family: inherit;
+      line-height: 1.6;
+    }
+    .hint { color: #fde68a; }
+    .bad { color: #f87171; font-weight: bold; }
+    .ok { color: #86efac; font-weight: bold; }
+    .machine-grid {
+      display: grid;
+      grid-template-columns: repeat(5, 1fr);
+      gap: 10px;
+      margin-top: 14px;
+    }
+    .unit {
+      padding: 12px;
+      border-radius: 14px;
+      background: #020617;
+      border: 1px solid #334155;
+      text-align: center;
+      cursor: pointer;
+      transition: .15s;
+    }
+    .unit:hover { transform: translateY(-2px); border-color: #38bdf8; }
+    .unit .id { color: #93c5fd; font-size: 14px; }
+    .unit .v { margin-top: 6px; font-size: 22px; font-weight: bold; color: #86efac; }
+    .unit.selected { outline: 3px solid #facc15; }
+    .unit.faultReveal { background: #3f0712; border-color: #ef4444; }
+    .log {
+      margin-top: 20px;
+      padding: 16px;
+      background: #020617;
+      border: 1px solid #334155;
+      border-radius: 16px;
+      max-height: 310px;
+      overflow-y: auto;
+      font-family: Consolas, monospace;
+      font-size: 14px;
+      line-height: 1.7;
+    }
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      margin-top: 14px;
+      font-size: 14px;
+    }
+    th, td {
+      border: 1px solid #334155;
+      padding: 8px;
+      text-align: left;
+    }
+    th { color: #fde68a; background: #1e293b; }
+    .row { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+    @media (max-width: 850px) {
+      .grid, .row { grid-template-columns: 1fr; }
+      .machine-grid { grid-template-columns: repeat(2, 1fr); }
+    }
+  </style>
+</head>
+<body>
+  <header>
+    <h1>Modbus RTU 教學遊戲：找出故障電池機台</h1>
+    <div class="sub">10 台 Slave 機台；控制端 Master 逐台讀取電池電壓 Register；有 1 台永遠回傳 FFFF</div>
+  </header>
+
+  <div class="container">
+    <div class="grid">
+      <section class="card">
+        <h2>控制端 Master</h2>
+        <div class="info">
+          任務：用 Modbus RTU 讀取各機台 Register 字串資料，換算出真實電池電壓，並找出故障 Slave ID。<br>
+          正常機台：回傳 HEX 字串，例如 <span class="hint">00F3</span>，需自行轉十進位後 ÷10。<br>
+          範例：00F3(hex)=243(decimal) → 24.3V。<br>
+          故障機台：資料欄位固定回傳 <span class="bad">FFFF</span>。
+        </div>
+
+        <div class="row">
+          <div>
+            <label>選擇要詢問的 Slave ID</label>
+            <select id="slaveId"></select>
+          </div>
+          <div>
+            <label>Function Code</label>
+            <select id="functionCode">
+              <option value="04">04 Read Input Registers</option>
+              <option value="03">03 Read Holding Registers</option>
+            </select>
+          </div>
+        </div>
+
+        <div class="row">
+          <div>
+            <label>Register Address</label>
+            <input id="address" type="number" min="0" max="65535" value="0" />
+          </div>
+          <div>
+            <label>Number of Registers</label>
+            <input id="quantity" type="number" min="1" max="10" value="1" />
+          </div>
+        </div>
+
+        <button onclick="sendRequest()">詢問選定機台電池電壓</button>
+        <button class="secondary" onclick="pollAll()">輪詢全部 10 台</button>
+        <button class="danger" onclick="newGame()">重新出題</button>
+
+        <h3>Master Request HEX</h3>
+        <div id="requestHex" class="hex">尚未發送</div>
+
+        <h3>Slave Response HEX</h3>
+        <div id="responseHex" class="hex">尚未回應</div>
+
+        <h3>Response Frame 格式說明</h3>
+        <div class="info">
+          Response 格式：<br>
+          <span class="hint">[Slave ID] [Function] [Byte Count] [Data Hi] [Data Lo] [CRC Lo] [CRC Hi]</span><br><br>
+
+          範例：<br>
+          <span class="hint">0A 04 02 00 D1 DC AD</span><br><br>
+
+          解析：<br>
+          0A → Slave ID = 10<br>
+          04 → Read Input Registers<br>
+          02 → 後面有 2 Bytes 資料<br>
+          00 D1 → Register Data = 0x00D1 = 209(dec)<br>
+          209 ÷ 10 = 20.9V<br>
+          DC AD → CRC16
+        </div>
+      </section>
+
+      <section class="card machine">
+        <h2>機台端 Slave 狀態面板</h2>
+        <div class="info">
+          點選下方機台可快速切換詢問 ID。<br>
+          學生判斷完成後，在下方輸入故障 ID 並送出答案。
+        </div>
+
+        <div id="machineGrid" class="machine-grid"></div>
+
+        <div class="row">
+          <div>
+            <label>你判斷的故障 Slave ID</label>
+            <input id="answerId" type="number" min="1" max="10" placeholder="例如：7" />
+          </div>
+          <div>
+            <label>判斷結果</label>
+            <div id="result" class="info">尚未作答。</div>
+          </div>
+        </div>
+        <button onclick="checkAnswer()">提交答案</button>
+
+        <h3>目前解析</h3>
+        <div id="decodeText" class="info">等待控制端詢問。</div>
+      </section>
+    </div>
+
+    <div class="bus">RS485 Bus：Master 發送 Request → 指定 Slave 回應 Response → Master 解析 Register</div>
+
+    <section class="card">
+      <h2>通訊紀錄 Log</h2>
+      <div id="log" class="log">尚無資料。</div>
+
+      <table>
+        <tr><th>Modbus 欄位</th><th>本遊戲意義</th></tr>
+        <tr><td>Slave ID</td><td>1～10 號機台</td></tr>
+        <tr><td>Function 04 / 03</td><td>讀取電池電壓暫存器</td></tr>
+        <tr><td>Register Address 0000</td><td>假設此位址存放電池電壓</td></tr>
+        <tr><td>Data</td><td>正常值 = 電壓 × 10；故障值 = FFFF</td></tr>
+        <tr><td>CRC16</td><td>Modbus RTU 錯誤檢查；封包最後兩個 byte，低位元組在前</td></tr>
+      </table>
+    </section>
+  </div>
+
+  <script>
+    const MACHINE_COUNT = 10;
+    let machines = [];
+    let faultId = 0;
+    let selectedUnit = null;
+    let revealed = false;
+
+    function toHex(value, bytes = 1) {
+      return value.toString(16).toUpperCase().padStart(bytes * 2, "0");
+    }
+
+    function crc16Modbus(bytes) {
+      let crc = 0xFFFF;
+      for (let b of bytes) {
+        crc ^= b;
+        for (let i = 0; i < 8; i++) {
+          if (crc & 0x0001) crc = (crc >> 1) ^ 0xA001;
+          else crc >>= 1;
+        }
+      }
+      return crc & 0xFFFF;
+    }
+
+    function appendCRC(bytes) {
+      const crc = crc16Modbus(bytes);
+      return [...bytes, crc & 0xFF, (crc >> 8) & 0xFF];
+    }
+
+    function bytesToHex(bytes) {
+      return bytes.map(b => toHex(b)).join(" ");
+    }
+
+    function randomVoltage() {
+      return +(19 + Math.random() * 6).toFixed(1);
+    }
+
+    function updateNormalVoltage(oldValue) {
+      const delta = +(Math.random() * 0.4 - 0.2).toFixed(1);
+      let next = +(oldValue + delta).toFixed(1);
+      if (next < 19) next = 19.0;
+      if (next > 25) next = 25.0;
+      return next;
+    }
+
+    function newGame() {
+      faultId = 7;
+      machines = [];
+      for (let i = 1; i <= MACHINE_COUNT; i++) {
+        machines.push({
+          id: i,
+          voltage: randomVoltage(),
+          lastRaw: "----",
+          lastShown: "未讀取"
+        });
+      }
+      revealed = false;
+      document.getElementById("requestHex").textContent = "尚未發送";
+      document.getElementById("responseHex").textContent = "尚未回應";
+      document.getElementById("decodeText").innerHTML = "等待控制端詢問。";
+      document.getElementById("result").innerHTML = "尚未作答。";
+      document.getElementById("answerId").value = "";
+      document.getElementById("log").textContent = "尚無資料。";
+      buildSlaveSelect();
+      renderMachines();
+    }
+
+    function buildSlaveSelect() {
+      const select = document.getElementById("slaveId");
+      select.innerHTML = "";
+      for (let i = 1; i <= MACHINE_COUNT; i++) {
+        const opt = document.createElement("option");
+        opt.value = i;
+        opt.textContent = `Slave ${i}`;
+        select.appendChild(opt);
+      }
+    }
+
+    function renderMachines() {
+      const grid = document.getElementById("machineGrid");
+      grid.innerHTML = "";
+      machines.forEach(m => {
+        const div = document.createElement("div");
+        div.className = "unit";
+        if (selectedUnit === m.id) div.classList.add("selected");
+        if (revealed && m.id === faultId) div.classList.add("faultReveal");
+        div.onclick = () => {
+          selectedUnit = m.id;
+          document.getElementById("slaveId").value = m.id;
+          renderMachines();
+        };
+        div.innerHTML = `
+          <div class="id">Slave ID ${m.id}</div>
+          <div class="v">${m.lastShown}</div>
+          <div style="margin-top:6px;color:#94a3b8;font-family:Consolas,monospace;">RAW ${m.lastRaw}</div>
+        `;
+        grid.appendChild(div);
+      });
+    }
+
+    function makeRequest(slaveId, fc, address, quantity) {
+      const requestNoCRC = [
+        slaveId,
+        fc,
+        (address >> 8) & 0xFF,
+        address & 0xFF,
+        (quantity >> 8) & 0xFF,
+        quantity & 0xFF
+      ];
+      return appendCRC(requestNoCRC);
+    }
+
+    function makeResponse(slaveId, fc) {
+      const machine = machines[slaveId - 1];
+      let rawValue;
+      let voltageText;
+
+      if (slaveId === faultId) {
+        rawValue = 0xFFFF;
+        voltageText = "FFFF";
+        machine.lastRaw = "FFFF";
+        machine.lastShown = `字串: \"FFFF\"`;
+      } else if (slaveId === 4 && Math.random() < 0.35) {
+        rawValue = 0xFFFF;
+        voltageText = "間歇性故障";
+        machine.lastRaw = "FFFF";
+        machine.lastShown = `字串: \"FFFF\"`;
+      } else {
+        machine.voltage = updateNormalVoltage(machine.voltage);
+        rawValue = Math.round(machine.voltage * 10);
+        voltageText = machine.voltage.toFixed(1) + " V";
+        machine.lastRaw = toHex(rawValue, 2);
+        machine.lastShown = `字串: \"${toHex(rawValue, 2)}\"`;
+      }
+
+      const responseNoCRC = [
+        slaveId,
+        fc,
+        0x02,
+        (rawValue >> 8) & 0xFF,
+        rawValue & 0xFF
+      ];
+      const response = appendCRC(responseNoCRC);
+      return { response, rawValue, voltageText };
+    }
+
+    function sendRequest(showLog = true) {
+      const slaveId = Number(document.getElementById("slaveId").value);
+      const fc = parseInt(document.getElementById("functionCode").value, 16);
+      const address = Number(document.getElementById("address").value);
+      const quantity = Number(document.getElementById("quantity").value);
+      selectedUnit = slaveId;
+
+      const request = makeRequest(slaveId, fc, address, quantity);
+      const { response, rawValue, voltageText } = makeResponse(slaveId, fc);
+
+      document.getElementById("requestHex").textContent = bytesToHex(request);
+      document.getElementById("responseHex").textContent = bytesToHex(response);
+
+      const isFault = rawValue === 0xFFFF;
+      document.getElementById("decodeText").innerHTML = isFault
+        ? `Slave ${slaveId} 回傳資料：<span class="bad">FFFF</span><br>解析：FFFF 通常代表異常值、斷線、感測錯誤或設備故障。`
+        : `Slave ${slaveId} 回傳資料：0x${toHex(rawValue, 2)}<br>換算：${rawValue} ÷ 10 = <span class="ok">${voltageText}</span>`;
+
+      renderMachines();
+      if (showLog) addLog(slaveId, request, response, rawValue, voltageText);
+    }
+
+    function addLog(slaveId, request, response, rawValue, voltageText) {
+      const log = document.getElementById("log");
+      if (log.textContent === "尚無資料。") log.textContent = "";
+      const now = new Date().toLocaleTimeString();
+      const faultMark = rawValue === 0xFFFF ? `<span class="bad">疑似故障：FFFF</span>` : `<span class="ok">${voltageText}</span>`;
+      log.innerHTML =
+        `<div><span style="color:#facc15">${now}</span> 詢問 Slave ${slaveId}</div>` +
+        `<div style="color:#38bdf8">Master TX：${bytesToHex(request)}</div>` +
+        `<div style="color:#86efac">Slave RX ：${bytesToHex(response)}</div>` +
+        `<div>Data：0x${toHex(rawValue, 2)} → ${faultMark}</div>` +
+        `<hr style="border-color:#1e293b">` +
+        log.innerHTML;
+    }
+
+    function pollAll() {
+      for (let i = 1; i <= MACHINE_COUNT; i++) {
+        document.getElementById("slaveId").value = i;
+        sendRequest(true);
+      }
+    }
+
+    function checkAnswer() {
+      const ans = Number(document.getElementById("answerId").value);
+      const result = document.getElementById("result");
+      if (!ans || ans < 1 || ans > MACHINE_COUNT) {
+        result.innerHTML = `<span class="bad">請輸入 1～10 的 Slave ID。</span>`;
+        return;
+      }
+      if (ans === faultId) {
+        revealed = true;
+        result.innerHTML = `<span class="ok">正確！故障機台是 Slave ID ${faultId}。</span>`;
+      } else {
+        result.innerHTML = `<span class="bad">不正確。</span> 請繼續觀察哪一台總是回傳 FFFF。`;
+      }
+      renderMachines();
+    }
+
+    newGame();
+  </script>
+</body>
+</html>
